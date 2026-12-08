@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <mpi.h>
 #include <cblas.h>
 #include <cmath>
@@ -11,9 +12,10 @@
 
 // ============================================================================
 // Estratégia MPI: decomposição por blocos de linhas
-//   - Rank 0 gera A e B (mesma semente do código original)
+//   - Rank 0 gera A e B (mesmas sementes do código original)
 //   - B é enviada a todos (MPI_Bcast); A é distribuída por linhas (MPI_Scatterv)
-//   - Cada processo calcula suas linhas de C com o divide-e-conquista (sequencial)
+//   - Cada processo calcula suas linhas de C com o divide-e-conquista de
+//     BLOCOS EXPLÍCITOS (cada bloco é uma nova matriz contígua), de forma sequencial
 //   - As linhas de C são reunidas no rank 0 (MPI_Gatherv)
 // T_P inclui o custo de comunicação (Bcast + Scatterv + cálculo + Gatherv).
 // ============================================================================
@@ -74,7 +76,33 @@ bool verificar_resultado(const T *C, const T *C_ref, int dim, T tol) {
 }
 
 // ============================================================================
-// 3. FUNÇÃO RECURSIVA DIVIDIR E CONQUISTAR (sequencial dentro de cada processo)
+// 3. FUNÇÕES AUXILIARES: CRIAÇÃO EXPLÍCITA DE BLOCOS (CÓPIA)
+// ============================================================================
+
+// Cria uma NOVA matriz contígua (rows x cols, ld = cols) com a cópia do bloco
+// que começa em 'src' dentro de uma matriz com leading dimension 'lds'.
+template <typename T>
+T *criar_bloco(const T *src, int lds, int rows, int cols) {
+    T *blk = (T *)malloc((size_t)rows * cols * sizeof(T) + 1);
+    if (!blk) {
+        fprintf(stderr, "Falha de alocacao do bloco %d x %d\n", rows, cols);
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    for (int i = 0; i < rows; ++i)
+        memcpy(blk + (long)i * cols, src + (long)i * lds, (size_t)cols * sizeof(T));
+    return blk;
+}
+
+// Copia o bloco de resultado (rows x cols, ld = cols) de volta para a posição
+// correspondente dentro da matriz C (leading dimension 'ldd').
+template <typename T>
+void devolver_bloco(const T *blk, T *dst, int ldd, int rows, int cols) {
+    for (int i = 0; i < rows; ++i)
+        memcpy(dst + (long)i * ldd, blk + (long)i * cols, (size_t)cols * sizeof(T));
+}
+
+// ============================================================================
+// 4. FUNÇÃO RECURSIVA DIVIDIR E CONQUISTAR COM BLOCOS EXPLÍCITOS
 // ============================================================================
 template <typename T>
 void dgemm_submatrix(
@@ -87,22 +115,48 @@ void dgemm_submatrix(
     }
 
     int m2 = m / 2, n2 = n / 2, k2 = k / 2;
+    int m1 = m - m2, n1 = n - n2, k1 = k - k2;   // tamanhos dos blocos "2" (podem ter +1)
 
-    const T *A11 = A, *A12 = A + k2, *A21 = A + (long)m2 * lda, *A22 = A + (long)m2 * lda + k2;
-    const T *B11 = B, *B12 = B + n2, *B21 = B + (long)k2 * ldb, *B22 = B + (long)k2 * ldb + n2;
-    T *C11 = C, *C12 = C + n2, *C21 = C + (long)m2 * ldc, *C22 = C + (long)m2 * ldc + n2;
+    // ---- Criação explícita das 12 submatrizes (novas matrizes contíguas) ----
+    T *A11 = criar_bloco(A,                         lda, m2, k2);
+    T *A12 = criar_bloco(A + k2,                    lda, m2, k1);
+    T *A21 = criar_bloco(A + (long)m2 * lda,        lda, m1, k2);
+    T *A22 = criar_bloco(A + (long)m2 * lda + k2,   lda, m1, k1);
 
-    dgemm_submatrix(A11, lda, B11, ldb, C11, ldc, m2, n2, k2, k_threshold);
-    dgemm_submatrix(A12, lda, B21, ldb, C11, ldc, m2, n2, k - k2, k_threshold);
+    T *B11 = criar_bloco(B,                         ldb, k2, n2);
+    T *B12 = criar_bloco(B + n2,                    ldb, k2, n1);
+    T *B21 = criar_bloco(B + (long)k2 * ldb,        ldb, k1, n2);
+    T *B22 = criar_bloco(B + (long)k2 * ldb + n2,   ldb, k1, n1);
 
-    dgemm_submatrix(A11, lda, B12, ldb, C12, ldc, m2, n - n2, k2, k_threshold);
-    dgemm_submatrix(A12, lda, B22, ldb, C12, ldc, m2, n - n2, k - k2, k_threshold);
+    // Blocos de C também são matrizes novas (preservam o conteúdo atual de C,
+    // mantendo a semântica de acumulação C += A*B)
+    T *C11 = criar_bloco(C,                         ldc, m2, n2);
+    T *C12 = criar_bloco(C + n2,                    ldc, m2, n1);
+    T *C21 = criar_bloco(C + (long)m2 * ldc,        ldc, m1, n2);
+    T *C22 = criar_bloco(C + (long)m2 * ldc + n2,   ldc, m1, n1);
 
-    dgemm_submatrix(A21, lda, B11, ldb, C21, ldc, m - m2, n2, k2, k_threshold);
-    dgemm_submatrix(A22, lda, B21, ldb, C21, ldc, m - m2, n2, k - k2, k_threshold);
+    // ---- Produtos de blocos (cada bloco tem ld = número de colunas) ----
+    dgemm_submatrix(A11, k2, B11, n2, C11, n2, m2, n2, k2, k_threshold);
+    dgemm_submatrix(A12, k1, B21, n2, C11, n2, m2, n2, k1, k_threshold);
 
-    dgemm_submatrix(A21, lda, B12, ldb, C22, ldc, m - m2, n - n2, k2, k_threshold);
-    dgemm_submatrix(A22, lda, B22, ldb, C22, ldc, m - m2, n - n2, k - k2, k_threshold);
+    dgemm_submatrix(A11, k2, B12, n1, C12, n1, m2, n1, k2, k_threshold);
+    dgemm_submatrix(A12, k1, B22, n1, C12, n1, m2, n1, k1, k_threshold);
+
+    dgemm_submatrix(A21, k2, B11, n2, C21, n2, m1, n2, k2, k_threshold);
+    dgemm_submatrix(A22, k1, B21, n2, C21, n2, m1, n2, k1, k_threshold);
+
+    dgemm_submatrix(A21, k2, B12, n1, C22, n1, m1, n1, k2, k_threshold);
+    dgemm_submatrix(A22, k1, B22, n1, C22, n1, m1, n1, k1, k_threshold);
+
+    // ---- Reconstrução de C a partir dos blocos de resultado ----
+    devolver_bloco(C11, C,                       ldc, m2, n2);
+    devolver_bloco(C12, C + n2,                  ldc, m2, n1);
+    devolver_bloco(C21, C + (long)m2 * ldc,      ldc, m1, n2);
+    devolver_bloco(C22, C + (long)m2 * ldc + n2, ldc, m1, n1);
+
+    free(A11); free(A12); free(A21); free(A22);
+    free(B11); free(B12); free(B21); free(B22);
+    free(C11); free(C12); free(C21); free(C22);
 }
 
 // Versão sequencial completa (usada para medir T_1 no rank 0)
@@ -129,7 +183,7 @@ void gemm_mpi(const T *A_full, T *B, T *C_full, T *A_loc, T *C_loc,
 }
 
 // ============================================================================
-// 4. BENCHMARK COMPLETO (SOLUÇÃO PRÓPRIA VS CBLAS)
+// 5. BENCHMARK COMPLETO (SOLUÇÃO PRÓPRIA VS CBLAS)
 // ============================================================================
 template <typename T>
 void executar_benchmark(std::ofstream &csv_file, const char* nome_tipo, const char* nome_funcao_cblas,
@@ -147,16 +201,19 @@ void executar_benchmark(std::ofstream &csv_file, const char* nome_tipo, const ch
     }
     int linhas_locais = counts[rank] / dim;
 
+    // aligned_alloc exige tamanho múltiplo do alinhamento
+    auto bytes64 = [](size_t b) { return ((b + 63) / 64) * 64 + 64; };
+
     // Todos os processos têm B; só o rank 0 tem A, C e C_ref completos
-    T *B = (T *)aligned_alloc(64, ((total_elementos * sizeof(T) + 63) / 64) * 64);
-    T *A_loc = (T *)aligned_alloc(64, (((long)linhas_locais * dim * sizeof(T) + 64) / 64) * 64);
-    T *C_loc = (T *)aligned_alloc(64, (((long)linhas_locais * dim * sizeof(T) + 64) / 64) * 64);
+    T *B = (T *)aligned_alloc(64, bytes64((size_t)total_elementos * sizeof(T)));
+    T *A_loc = (T *)aligned_alloc(64, bytes64((size_t)linhas_locais * dim * sizeof(T)));
+    T *C_loc = (T *)aligned_alloc(64, bytes64((size_t)linhas_locais * dim * sizeof(T)));
     T *A = nullptr, *C = nullptr, *C_ref = nullptr;
 
     if (rank == 0) {
-        A = (T *)aligned_alloc(64, ((total_elementos * sizeof(T) + 63) / 64) * 64);
-        C = (T *)aligned_alloc(64, ((total_elementos * sizeof(T) + 63) / 64) * 64);
-        C_ref = (T *)aligned_alloc(64, ((total_elementos * sizeof(T) + 63) / 64) * 64);
+        A = (T *)aligned_alloc(64, bytes64((size_t)total_elementos * sizeof(T)));
+        C = (T *)aligned_alloc(64, bytes64((size_t)total_elementos * sizeof(T)));
+        C_ref = (T *)aligned_alloc(64, bytes64((size_t)total_elementos * sizeof(T)));
 
         srand(42);
         for (long i = 0; i < total_elementos; i++) A[i] = (T)(rand() % 100) / 10.0;
@@ -230,7 +287,7 @@ void executar_benchmark(std::ofstream &csv_file, const char* nome_tipo, const ch
 }
 
 // ============================================================================
-// 5. MAIN
+// 6. MAIN
 // ============================================================================
 int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
@@ -245,11 +302,11 @@ int main(int argc, char *argv[]) {
             std::cerr << "Erro ao criar o arquivo CSV!" << std::endl;
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
-        // Mesmo cabeçalho do original (a coluna 'threads' agora guarda o nº de processos MPI)
+        // Mesmo cabeçalho do original (a coluna 'threads' guarda o nº de processos MPI)
         csv_file << "tipo_dado,dimensao,k_c,threads,tempo_paralelo_s,tempo_seq_s,gflops,overhead_s,speedup,eficiencia,funcao_referencia_cblas,tempo_cblas_s,gflops_cblas,status\n";
 
         printf("\n=====================================================================================================================\n");
-        printf("         INICIANDO BENCHMARK COMPLETO (ALL CASES, ALL K_C & CBLAS COMPARES) - MPI\n");
+        printf("         INICIANDO BENCHMARK COMPLETO (ALL CASES, ALL K_C & CBLAS COMPARES) - MPI / BLOCOS EXPLICITOS\n");
         printf("=====================================================================================================================\n");
     }
 
