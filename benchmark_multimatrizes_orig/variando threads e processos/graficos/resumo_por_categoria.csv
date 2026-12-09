@@ -1,0 +1,25 @@
+tipo,dimensao,categoria,melhor_config,tempo_s,speedup,eficiencia_%,custo_rel
+double,1000,OpenMP,OpenMP 6t,0.032,3.407,56.778,1.761
+double,1000,MPI,MPI 6p,0.062,1.756,29.265,3.417
+double,1000,Híbrido,Híbrido 2p×3t,0.045,2.382,39.706,2.519
+double,2000,OpenMP,OpenMP 6t,0.287,3.236,53.926,1.854
+double,2000,MPI,MPI 6p,0.467,1.989,33.157,3.016
+double,2000,Híbrido,Híbrido 3p×2t,0.311,2.991,49.842,2.006
+double,3000,OpenMP,OpenMP 6t,0.987,3.111,51.845,1.929
+double,3000,MPI,MPI 6p,1.32,2.326,38.768,2.579
+double,3000,Híbrido,Híbrido 2p×3t,0.965,3.182,53.029,1.886
+double,4000,OpenMP,OpenMP 6t,2.716,2.776,46.273,2.161
+double,4000,MPI,MPI 6p,2.596,2.905,48.421,2.065
+double,4000,Híbrido,Híbrido 3p×2t,2.33,3.237,53.945,1.854
+float,1000,OpenMP,OpenMP 6t,0.018,3.057,50.948,1.963
+float,1000,MPI,MPI 6p,0.028,1.913,31.881,3.137
+float,1000,Híbrido,Híbrido 2p×3t,0.017,3.088,51.464,1.943
+float,2000,OpenMP,OpenMP 6t,0.149,3.034,50.562,1.978
+float,2000,MPI,MPI 6p,0.17,2.661,44.348,2.255
+float,2000,Híbrido,Híbrido 3p×2t,0.148,3.058,50.963,1.962
+float,3000,OpenMP,OpenMP 6t,0.441,3.015,50.248,1.99
+float,3000,MPI,MPI 6p,0.505,2.635,43.915,2.277
+float,3000,Híbrido,Híbrido 3p×2t,0.483,2.754,45.898,2.179
+float,4000,OpenMP,OpenMP 6t,1.125,3.254,54.227,1.844
+float,4000,MPI,MPI 6p,1.293,2.829,47.153,2.121
+float,4000,Híbrido,Híbrido 3p×2t,1.028,3.558,59.306,1.686
