@@ -1,0 +1,17 @@
+tipo,dimensao,categoria,melhor_config,tempo_s,speedup,eficiencia_%,custo_rel
+double,1000,OpenMP,OpenMP 4t,0.034,2.826,70.656,1.415
+double,1000,MPI,MPI 2p,0.145,0.666,33.306,3.002
+double,2000,OpenMP,OpenMP 4t,0.314,2.803,70.079,1.427
+double,2000,MPI,MPI 2p,1.13,0.778,38.913,2.57
+double,3000,OpenMP,OpenMP 4t,1.017,2.942,73.562,1.359
+double,3000,MPI,MPI 2p,3.931,0.761,38.05,2.628
+double,4000,OpenMP,OpenMP 4t,2.678,2.77,69.262,1.444
+double,4000,MPI,MPI 2p,9.98,0.743,37.167,2.691
+float,1000,OpenMP,OpenMP 4t,0.016,2.927,73.179,1.367
+float,1000,MPI,MPI 2p,0.047,0.99,49.491,2.021
+float,2000,OpenMP,OpenMP 4t,0.145,2.958,73.961,1.352
+float,2000,MPI,MPI 2p,0.526,0.818,40.9,2.445
+float,3000,OpenMP,OpenMP 4t,0.497,2.998,74.961,1.334
+float,3000,MPI,MPI 2p,1.741,0.855,42.751,2.339
+float,4000,OpenMP,OpenMP 4t,1.229,2.826,70.654,1.415
+float,4000,MPI,MPI 2p,3.951,0.879,43.962,2.275
