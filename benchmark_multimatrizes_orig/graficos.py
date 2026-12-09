@@ -114,9 +114,6 @@ def carregar(pasta, padrao):
                 print(f"  [aviso] {nome}: o nome indica {n}, mas a coluna 'threads' do CSV tem {col}. "
                       f"Usando {n} (nome). Se for MPI, isso costuma indicar que o mpirun não reconheceu "
                       f"o -np (cada processo rodou sozinho): refaça a execução, os tempos não refletem paralelismo.")
-        elif "mpi" in low or "hibrido" in low or "hybrid" in low:
-            d["proc"] = d["threads"].astype(int)
-            d["thr"] = 1
         else:
             d["proc"] = 1
             d["thr"] = d["threads"].astype(int)
@@ -240,7 +237,12 @@ def grade(metrica, ylabel, titulo, arquivo, ideal=None, ref=None):
             ax.set_title(f"{tp} - {dm}x{dm}")
             ax.set_ylabel(ylabel)
             fmt_x(ax)
-            ax.legend(fontsize=7)
+            handles, labels = ax.get_legend_handles_labels()
+            ax.legend(
+                [h for h, l in zip(handles, labels) if l != "Híbrido"],
+                [l for l in labels if l != "Híbrido"],
+                fontsize=7
+            )
     fig.suptitle(titulo, fontsize=14)
     fig.tight_layout()
     salvar(fig, arquivo)
@@ -329,7 +331,10 @@ for dm in dims:
                 if ws[k] != ws[k - 1]:
                     a_.axvline(k - 0.5, color="gray", ls=":", lw=0.8)
             a_.grid(axis="y", alpha=0.3)
-    handles = [Patch(color=COR[c], label=c if c != "Base" else "Base (1 unidade)") for c in COR]
+    handles = [
+    Patch(color=COR[c], label=c if c != "Base" else "Base (1 unidade)")
+    for c in COR if c != "Híbrido"
+    ]
     fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=9)
     fig.suptitle(f"Custo x desempenho - matriz {dm}x{dm} (linhas pontilhadas separam o mesmo W)", fontsize=13)
     fig.tight_layout(rect=(0, 0.05, 1, 0.97))
